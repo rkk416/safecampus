@@ -2,13 +2,13 @@
 # Static Site deployment configuration for React + Vite Single Page Application (SPA)
 
 services:
-  - type: static
+  - type: web
     name: safecampus
+    runtime: static
     buildCommand: npm install && npm run build
     staticPublishPath: dist
     routes:
-      # Single Page Application (SPA) rewrite rule:
-      # Directs all path requests to index.html so React Router handles client-side routing
+      # SPA rewrite rule: all paths go to index.html so React Router handles routing
       - type: rewrite
         source: /*
         destination: /index.html
