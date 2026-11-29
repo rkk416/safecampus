@@ -1,12 +1,12 @@
--- =============================================================================
--- SAFECAMPUS � CONSOLIDATED SUPABASE SETUP SCRIPT
+﻿-- =============================================================================
+-- SAFECAMPUS — CONSOLIDATED SUPABASE SETUP SCRIPT
 -- =============================================================================
 -- Safe to execute top-to-bottom in the Supabase SQL Editor on a new project.
 -- Combines migrations 001 through 004 in exact execution order.
 -- =============================================================================
 
 -- =============================================================================
--- 001_initial_schema.sql — SafeCampus Core Relational Tables & Indexes
+-- 001_initial_schema.sql â€” SafeCampus Core Relational Tables & Indexes
 -- =============================================================================
 
 -- Private schema for internal RLS helpers (not exposed by PostgREST API)
@@ -99,7 +99,7 @@ CREATE INDEX IF NOT EXISTS idx_incident_updates_inc  ON public.incident_updates(
 CREATE INDEX IF NOT EXISTS idx_incident_assign_inc   ON public.incident_assignments(incident_id);
 
 -- =============================================================================
--- 002_rls_policies.sql — Non-Recursive Row Level Security & Column Grants
+-- 002_rls_policies.sql â€” Non-Recursive Row Level Security & Column Grants
 -- =============================================================================
 
 -- Trusted internal helper in non-exposed private schema to avoid recursive RLS
@@ -157,6 +157,11 @@ CREATE POLICY "Users can read own profile"
   ON public.profiles FOR SELECT
   TO authenticated
   USING (auth.uid() = id);
+
+CREATE POLICY "Users can insert own student profile"
+  ON public.profiles FOR INSERT
+  TO authenticated
+  WITH CHECK (auth.uid() = id AND role = 'student');
 
 CREATE POLICY "Security staff can read all profiles"
   ON public.profiles FOR SELECT
@@ -270,7 +275,7 @@ CREATE POLICY "Authenticated users can read campus facilities"
   USING (true);
 
 -- =============================================================================
--- 003_functions_and_triggers.sql — Triggers, Role Promotion & Atomic RPCs
+-- 003_functions_and_triggers.sql â€” Triggers, Role Promotion & Atomic RPCs
 -- =============================================================================
 
 -- -----------------------------------------------------------------------
@@ -711,7 +716,7 @@ REVOKE ALL ON FUNCTION public.get_analytics_summary() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_analytics_summary() TO authenticated;
 
 -- =============================================================================
--- 004_seed_demo_campus_data.sql — Fictional Demonstration Campus Facilities
+-- 004_seed_demo_campus_data.sql â€” Fictional Demonstration Campus Facilities
 -- =============================================================================
 
 INSERT INTO public.campus_facilities
@@ -754,3 +759,4 @@ SELECT * FROM (
 WHERE NOT EXISTS (
   SELECT 1 FROM public.campus_facilities cf WHERE cf.code = v.code
 );
+

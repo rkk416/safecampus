@@ -58,6 +58,11 @@ CREATE POLICY "Users can read own profile"
   TO authenticated
   USING (auth.uid() = id);
 
+CREATE POLICY "Users can insert own student profile"
+  ON public.profiles FOR INSERT
+  TO authenticated
+  WITH CHECK (auth.uid() = id AND role = 'student');
+
 CREATE POLICY "Security staff can read all profiles"
   ON public.profiles FOR SELECT
   TO authenticated

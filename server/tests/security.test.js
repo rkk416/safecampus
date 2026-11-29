@@ -294,5 +294,34 @@ test('Production Express app enforces fail-closed auth and JSON 404', async () =
       const r = await fetch(`${baseUrl}${ep}`);
       assert.equal(r.status, 401, `Expected 401 for ${ep}, got ${r.status}`);
     }
+
+    // Invalid Bearer token is rejected with 401 on /api/auth/me
+    const invalidBearer = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: 'Bearer invalid.jwt.token' },
+    });
+    assert.equal(invalidBearer.status, 401);
   });
+});
+
+// -----------------------------------------------------------------------
+// 6. Authenticate middleware rejects malformed Authorization headers
+// -----------------------------------------------------------------------
+test('authenticate middleware rejects missing, non-Bearer, or empty tokens with 401', async () => {
+  const { authenticate } = await import('../middleware/authenticate.js');
+
+  for (const authHeader of [undefined, 'Basic abc', 'Bearer ', 'Bearer']) {
+    let statusCode = null;
+    let body = null;
+    let nextCalled = false;
+
+    await authenticate(
+      { headers: authHeader !== undefined ? { authorization: authHeader } : {} },
+      { status: (c) => ({ json: (b) => { statusCode = c; body = b; } }) },
+      () => { nextCalled = true; }
+    );
+
+    assert.equal(statusCode, 401);
+    assert.match(body.error, /Authentication required/i);
+    assert.equal(nextCalled, false);
+  }
 });

@@ -69,11 +69,15 @@ function Login() {
     const result = await register(email, password, fullName);
 
     if (result.success) {
-      setInfo(result.message);
-      setTab('signin');
-      setEmail(email);
-      setPassword('');
-      setFullName('');
+      if (result.requiresConfirmation) {
+        setInfo(result.message);
+        setTab('signin');
+        setEmail(email);
+        setPassword('');
+        setFullName('');
+      } else {
+        navigate('/dashboard', { replace: true });
+      }
     } else {
       setError(result.message);
     }

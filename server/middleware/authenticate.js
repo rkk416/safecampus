@@ -20,19 +20,52 @@ export async function authenticate(req, res, next) {
     const { data, error } = await supabaseAuth.auth.getUser(token);
 
     if (error || !data?.user) {
+      if (error) {
+        console.warn('[Auth] getUser rejected token:', error.message);
+      }
       return res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
     }
 
     const userClient = createUserClient(token);
 
     // Fetch profile through user-scoped client (enforced by "Users can read own profile" RLS)
-    const { data: profile, error: profileError } = await userClient
+    let { data: profile, error: profileError } = await userClient
       .from('profiles')
       .select('id, full_name, email, role')
       .eq('id', data.user.id)
       .single();
 
-    if (profileError || !profile) {
+    // If the user exists in auth.users (e.g. created before DB trigger) and has no profile row yet,
+    // safely provision a default 'student' profile under RLS.
+    if (profileError?.code === 'PGRST116') {
+      const { data: createdProfile, error: insertError } = await userClient
+        .from('profiles')
+        .insert({
+          id: data.user.id,
+          email: data.user.email || '',
+          full_name: typeof data.user.user_metadata?.full_name === 'string'
+            ? data.user.user_metadata.full_name.trim()
+            : '',
+          role: 'student',
+        })
+        .select('id, full_name, email, role')
+        .single();
+
+      if (!insertError && createdProfile) {
+        profile = createdProfile;
+        profileError = null;
+      } else if (insertError) {
+        console.error('[Auth] Profile auto-provision failed:', insertError.code, insertError.message);
+        profileError = insertError;
+      }
+    }
+
+    if (profileError) {
+      console.error('[Auth] Profile lookup error:', profileError.code, profileError.message);
+      return res.status(500).json({ error: 'Unable to load user profile from database.' });
+    }
+
+    if (!profile) {
       return res.status(401).json({ error: 'User profile not found. Please contact support.' });
     }
 
