@@ -1,28 +1,17 @@
-// SafeCampus - Guided Incident Reporting Journey
-// ==============================================================
-// A multi-step, human-centred reporting experience that guides the student
-// through category, location, incident details, privacy options, and review.
-// Preserves entered data across steps and prevents duplicate submissions.
+// src/pages/ReportIncident.jsx
+// Guided 5-step incident reporting — connected to Supabase backend.
+// Preserves the existing visual design and step flow exactly.
+// Replaces the old saveReport(Storage.js) call with submitIncident(API).
 
 import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
-  ShieldAlert,
-  MapPin,
-  FileText,
-  CheckCircle,
-  AlertCircle,
-  ArrowRight,
-  ArrowLeft,
-  EyeOff,
-  UserCheck,
-  Copy,
-  Check,
-  Info,
+  ShieldAlert, MapPin, FileText, CheckCircle, AlertCircle,
+  ArrowRight, ArrowLeft, EyeOff, UserCheck, Copy, Check, Info,
 } from 'lucide-react';
 
 import { useAuth } from '../context/AuthContext';
-import { saveReport } from '../utils/Storage.js';
+import { submitIncident } from '../api/incidents.js';
 import { INCIDENT_CATEGORIES, DEMO_CAMPUS_LOCATIONS } from '../data/campusData.js';
 
 const STEPS = [
@@ -38,49 +27,36 @@ function ReportIncident() {
   const navigate = useNavigate();
   const routerLocation = useLocation();
 
-  // Multi-step journey state
   const [currentStep, setCurrentStep] = useState(1);
-
-  // Form field state (preserved throughout step transitions)
-  const [category, setCategory] = useState('');
+  const [category, setCategory]       = useState('');
   const [locationPreset, setLocationPreset] = useState(
     () => routerLocation.state?.prefilledLocation || ''
   );
   const [specificLocation, setSpecificLocation] = useState('');
-  const [description, setDescription] = useState('');
-  const [anonymous, setAnonymous] = useState(false);
+  const [description, setDescription]   = useState('');
+  const [anonymous, setAnonymous]       = useState(false);
 
-  // Status and submission state
-  const [error, setError] = useState('');
+  const [error, setError]               = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedReport, setSubmittedReport] = useState(null);
-  const [copiedId, setCopiedId] = useState(false);
+  const [copiedId, setCopiedId]         = useState(false);
 
-  // Compute final effective location string
   const effectiveLocation = specificLocation.trim()
     ? locationPreset
       ? `${locationPreset} (${specificLocation.trim()})`
       : specificLocation.trim()
     : locationPreset || '';
 
-  // Validation per step
   const validateStep = (stepNumber) => {
     setError('');
-
-    if (stepNumber === 1) {
-      if (!category) {
-        setError('Please select an incident category to continue.');
-        return false;
-      }
+    if (stepNumber === 1 && !category) {
+      setError('Please select an incident category to continue.');
+      return false;
     }
-
-    if (stepNumber === 2) {
-      if (!effectiveLocation.trim()) {
-        setError('Please provide a campus building or location.');
-        return false;
-      }
+    if (stepNumber === 2 && !effectiveLocation.trim()) {
+      setError('Please provide a campus building or location.');
+      return false;
     }
-
     if (stepNumber === 3) {
       if (!description.trim()) {
         setError('Please describe what happened.');
@@ -91,7 +67,6 @@ function ReportIncident() {
         return false;
       }
     }
-
     return true;
   };
 
@@ -107,52 +82,39 @@ function ReportIncident() {
     setCurrentStep((prev) => Math.max(prev - 1, 1));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
-
-    if (!validateStep(1) || !validateStep(2) || !validateStep(3)) {
-      return;
-    }
+    if (!validateStep(1) || !validateStep(2) || !validateStep(3)) return;
 
     setIsSubmitting(true);
     setError('');
 
-    // Generate unique SafeCampus Case ID
-    const report = {
-      id: `SC-${Date.now().toString(36).toUpperCase()}`,
-      reporterId: user.id,
-      reporterName: anonymous ? null : user.name,
-      category,
-      location: effectiveLocation,
-      description: description.trim(),
-      anonymous,
-      status: 'Submitted',
-      assignedTo: null,
-      createdAt: new Date().toISOString(),
-    };
-
     try {
-      saveReport(report);
-      setSubmittedReport(report);
+      const { incident } = await submitIncident({
+        category,
+        location: effectiveLocation,
+        description: description.trim(),
+        anonymous,
+      });
 
-      // Reset form state
+      setSubmittedReport(incident);
       setCategory('');
       setLocationPreset('');
       setSpecificLocation('');
       setDescription('');
       setAnonymous(false);
       setCurrentStep(1);
-    } catch {
-      setError('Unable to save your report to browser storage. Please try again.');
+    } catch (err) {
+      setError(err.message || 'Failed to submit your report. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleCopyId = () => {
-    if (submittedReport?.id) {
-      navigator.clipboard.writeText(submittedReport.id);
+    if (submittedReport?.reference) {
+      navigator.clipboard.writeText(submittedReport.reference);
       setCopiedId(true);
       setTimeout(() => setCopiedId(false), 2000);
     }
@@ -175,7 +137,7 @@ function ReportIncident() {
 
           <div className="report-id-box">
             <span>OFFICIAL CASE REFERENCE</span>
-            <strong>{submittedReport.id}</strong>
+            <strong>{submittedReport.reference}</strong>
             <button
               type="button"
               className="copy-id-btn"
@@ -183,13 +145,9 @@ function ReportIncident() {
               aria-label="Copy Case ID"
             >
               {copiedId ? (
-                <>
-                  <Check size={14} /> Copied
-                </>
+                <><Check size={14} /> Copied</>
               ) : (
-                <>
-                  <Copy size={14} /> Copy ID
-                </>
+                <><Copy size={14} /> Copy ID</>
               )}
             </button>
             <span className="submitted-status">Status: Submitted</span>
@@ -206,7 +164,7 @@ function ReportIncident() {
             </div>
             <div className="summary-item">
               <span>Reporting Mode</span>
-              <strong>{submittedReport.anonymous ? 'Anonymous Student' : user.name}</strong>
+              <strong>{submittedReport.anonymous ? 'Anonymous Student' : user.full_name}</strong>
             </div>
           </div>
 
@@ -218,7 +176,6 @@ function ReportIncident() {
             >
               Track in My Reports <ArrowRight size={17} />
             </button>
-
             <button
               type="button"
               className="secondary-button"
@@ -254,8 +211,7 @@ function ReportIncident() {
         <div className="wizard-progress-bar" aria-label="Reporting progress">
           {STEPS.map((step) => {
             const isCompleted = step.id < currentStep;
-            const isCurrent = step.id === currentStep;
-
+            const isCurrent   = step.id === currentStep;
             return (
               <div
                 key={step.id}
@@ -270,20 +226,17 @@ function ReportIncident() {
           })}
         </div>
 
-        {/* Form Body */}
         <form onSubmit={handleSubmit} noValidate>
-          {/* STEP 1: CATEGORY SELECTION */}
+          {/* STEP 1: CATEGORY */}
           {currentStep === 1 && (
             <div className="wizard-step-content">
               <div className="step-header">
                 <h2>Select Incident Category</h2>
                 <p>Choose the category that best matches what occurred.</p>
               </div>
-
               <div className="category-selection-grid" role="radiogroup" aria-label="Incident categories">
                 {INCIDENT_CATEGORIES.map((cat) => {
                   const isSelected = category === cat.id;
-
                   return (
                     <button
                       type="button"
@@ -291,10 +244,7 @@ function ReportIncident() {
                       role="radio"
                       aria-checked={isSelected}
                       className={`category-option-card ${isSelected ? 'selected' : ''}`}
-                      onClick={() => {
-                        setCategory(cat.id);
-                        setError('');
-                      }}
+                      onClick={() => { setCategory(cat.id); setError(''); }}
                     >
                       <div className="category-option-top">
                         <strong className="category-option-title">{cat.label}</strong>
@@ -315,16 +265,12 @@ function ReportIncident() {
                 <h2>Where did this happen?</h2>
                 <p>Select a campus zone or specify the exact building and room.</p>
               </div>
-
               <div className="form-group">
                 <label htmlFor="locationPresetSelect">Campus Building / Area (Optional Selection)</label>
                 <select
                   id="locationPresetSelect"
                   value={locationPreset}
-                  onChange={(e) => {
-                    setLocationPreset(e.target.value);
-                    setError('');
-                  }}
+                  onChange={(e) => { setLocationPreset(e.target.value); setError(''); }}
                 >
                   <option value="">Select a known campus location (or enter below)</option>
                   {DEMO_CAMPUS_LOCATIONS.map((loc) => (
@@ -334,7 +280,6 @@ function ReportIncident() {
                   ))}
                 </select>
               </div>
-
               <div className="form-group">
                 <label htmlFor="specificLocationInput">
                   Specific Details / Landmark <span>*</span>
@@ -344,12 +289,9 @@ function ReportIncident() {
                   <input
                     id="specificLocationInput"
                     type="text"
-                    placeholder="e.g. 2nd Floor, Room 204, East Entrance, Pathway near Cafeteria"
+                    placeholder="e.g. 2nd Floor, Room 204, East Entrance"
                     value={specificLocation}
-                    onChange={(e) => {
-                      setSpecificLocation(e.target.value);
-                      setError('');
-                    }}
+                    onChange={(e) => { setSpecificLocation(e.target.value); setError(''); }}
                     maxLength={150}
                   />
                 </div>
@@ -360,14 +302,13 @@ function ReportIncident() {
             </div>
           )}
 
-          {/* STEP 3: INCIDENT DESCRIPTION */}
+          {/* STEP 3: DESCRIPTION */}
           {currentStep === 3 && (
             <div className="wizard-step-content">
               <div className="step-header">
                 <h2>Describe what happened</h2>
                 <p>Provide details, approximate time, and any relevant circumstances.</p>
               </div>
-
               <div className="form-group">
                 <label htmlFor="descriptionInput">
                   Incident Description <span>*</span>
@@ -375,12 +316,9 @@ function ReportIncident() {
                 <textarea
                   id="descriptionInput"
                   rows={6}
-                  placeholder="Please describe the incident. What occurred? When did it happen? Was anyone involved or witnessed? (Minimum 10 characters)"
+                  placeholder="Please describe the incident. What occurred? When? Was anyone involved? (Minimum 10 characters)"
                   value={description}
-                  onChange={(e) => {
-                    setDescription(e.target.value);
-                    setError('');
-                  }}
+                  onChange={(e) => { setDescription(e.target.value); setError(''); }}
                   minLength={10}
                   maxLength={1500}
                 />
@@ -389,112 +327,94 @@ function ReportIncident() {
                   {description.length >= 10 && <span className="valid-check">Valid length</span>}
                 </div>
               </div>
-
               <div className="form-note-box">
                 <Info size={16} />
-                <p>
-                  Please avoid including sensitive personal phone numbers or financial details
-                  in this description.
-                </p>
+                <p>Please avoid including sensitive personal phone numbers or financial details.</p>
               </div>
             </div>
           )}
 
-          {/* STEP 4: PRIVACY & ANONYMITY */}
+          {/* STEP 4: PRIVACY */}
           {currentStep === 4 && (
             <div className="wizard-step-content">
               <div className="step-header">
-                <h2>Privacy & Reporter Information</h2>
+                <h2>Privacy &amp; Reporter Information</h2>
                 <p>Choose how you would like your identity handled.</p>
               </div>
-
               <div className="privacy-cards-grid">
                 <div
                   className={`privacy-choice-card ${!anonymous ? 'selected' : ''}`}
                   onClick={() => setAnonymous(false)}
                 >
-                  <div className="privacy-choice-icon">
-                    <UserCheck size={24} />
-                  </div>
+                  <div className="privacy-choice-icon"><UserCheck size={24} /></div>
                   <div>
                     <strong>Identified Reporting (Recommended)</strong>
                     <p>
-                      Your name (<strong>{user.name}</strong>) will be visible to campus security
-                      officers so they can contact you for follow-up or updates.
+                      Your name (<strong>{user.full_name}</strong>) will be visible to campus
+                      security officers so they can contact you for follow-up.
                     </p>
                   </div>
                 </div>
-
                 <div
                   className={`privacy-choice-card ${anonymous ? 'selected' : ''}`}
                   onClick={() => setAnonymous(true)}
                 >
-                  <div className="privacy-choice-icon">
-                    <EyeOff size={24} />
-                  </div>
+                  <div className="privacy-choice-icon"><EyeOff size={24} /></div>
                   <div>
                     <strong>Anonymous Reporting</strong>
                     <p>
-                      Your name will be completely withheld from security staff in this demo.
-                      Security staff will see "Anonymous Student".
+                      Your name will be withheld from security staff.
+                      Security staff will see &quot;Anonymous Student&quot;.
                     </p>
                   </div>
                 </div>
               </div>
-
               <div className="transparency-note">
                 <Info size={15} />
                 <span>
-                  Honesty Notice: As this is a frontend prototype using browser LocalStorage,
-                  reports are stored locally on this machine.
+                  Your report is securely stored in our database and accessible only to
+                  authorized campus security staff.
                 </span>
               </div>
             </div>
           )}
 
-          {/* STEP 5: REVIEW & SUBMIT */}
+          {/* STEP 5: REVIEW */}
           {currentStep === 5 && (
             <div className="wizard-step-content">
               <div className="step-header">
                 <h2>Review Your Report</h2>
                 <p>Please double-check the information before submitting.</p>
               </div>
-
               <div className="review-summary-card">
                 <div className="review-row">
                   <span className="review-label">Category:</span>
                   <strong className="review-value">{category}</strong>
                 </div>
-
                 <div className="review-row">
                   <span className="review-label">Location:</span>
                   <strong className="review-value">{effectiveLocation}</strong>
                 </div>
-
                 <div className="review-row">
                   <span className="review-label">Reporting Identity:</span>
                   <strong className="review-value">
-                    {anonymous ? 'Anonymous Student (Name Withheld)' : `${user.name} (Identified)`}
+                    {anonymous ? 'Anonymous Student (Name Withheld)' : `${user.full_name} (Identified)`}
                   </strong>
                 </div>
-
                 <div className="review-row review-row-desc">
                   <span className="review-label">Description:</span>
                   <p className="review-desc-text">{description}</p>
                 </div>
               </div>
-
               <div className="form-disclaimer-note">
                 <FileText size={15} />
                 <span>
-                  By submitting, you confirm that this information is accurate to the best of your
-                  knowledge.
+                  By submitting, you confirm that this information is accurate to the best of your knowledge.
                 </span>
               </div>
             </div>
           )}
 
-          {/* Inline Validation Error Message */}
           {error && (
             <div className="form-error" role="alert" aria-live="polite">
               <AlertCircle size={17} />
@@ -502,36 +422,22 @@ function ReportIncident() {
             </div>
           )}
 
-          {/* Step Navigation Controls */}
           <div className="wizard-footer-controls">
             <div>
               {currentStep > 1 && (
-                <button
-                  type="button"
-                  className="secondary-button wizard-back-btn"
-                  onClick={handleBack}
-                >
+                <button type="button" className="secondary-button wizard-back-btn" onClick={handleBack}>
                   <ArrowLeft size={16} /> Back
                 </button>
               )}
             </div>
-
             <div>
               {currentStep < STEPS.length ? (
-                <button
-                  type="button"
-                  className="primary-button wizard-next-btn"
-                  onClick={handleNext}
-                >
+                <button type="button" className="primary-button wizard-next-btn" onClick={handleNext}>
                   Continue <ArrowRight size={16} />
                 </button>
               ) : (
-                <button
-                  type="submit"
-                  className="primary-button wizard-submit-btn"
-                  disabled={isSubmitting}
-                >
-                  {isSubmitting ? 'Recording Report...' : 'Confirm & Submit Report'}
+                <button type="submit" className="primary-button wizard-submit-btn" disabled={isSubmitting}>
+                  {isSubmitting ? 'Submitting…' : 'Confirm & Submit Report'}
                   <CheckCircle size={16} />
                 </button>
               )}

@@ -1,14 +1,26 @@
-# Render Blueprint Specification for SafeCampus
-# Static Site deployment configuration for React + Vite Single Page Application (SPA)
+# Render Blueprint — SafeCampus Node.js Web Service
+# ==============================================================
+# Deploys Express + React as a single Render Web Service.
+# Express serves the Vite production build from /dist.
+# ==============================================================
 
 services:
   - type: web
     name: safecampus
-    runtime: static
-    buildCommand: npm install && npm run build
-    staticPublishPath: dist
-    routes:
-      # SPA rewrite rule: all paths go to index.html so React Router handles routing
-      - type: rewrite
-        source: /*
-        destination: /index.html
+    runtime: node
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false

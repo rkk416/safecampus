@@ -7,7 +7,7 @@
 export const DEMO_DISCLAIMER = {
   title: 'Demonstration Project Notice',
   message:
-    'SafeCampus is an educational prototype that stores data locally in your browser. It does not provide real-time emergency dispatch or confidential legal reporting.',
+    'SafeCampus is an educational prototype with demonstration campus locations and contact numbers. It does not provide real-time emergency dispatch or contact actual emergency services.',
 };
 
 // Standard incident categories used across reporting and filters

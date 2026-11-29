@@ -9,7 +9,7 @@
 // - Zero individual incident descriptions or student names exposed.
 // - All buildings, zones, and phone numbers are clearly labelled demo data.
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Compass,
@@ -22,7 +22,8 @@ import {
 } from 'lucide-react';
 
 import { DEMO_CAMPUS_LOCATIONS, DEMO_DISCLAIMER } from '../data/campusData.js';
-import { getReports } from '../utils/Storage.js';
+import { getCampusFacilities } from '../api/campus.js';
+import { getAnalyticsSummary } from '../api/analytics.js';
 
 const FACILITY_FILTERS = [
   'All Facilities',
@@ -35,31 +36,71 @@ const FACILITY_FILTERS = [
 function CampusAtlas() {
   const navigate = useNavigate();
 
-  // Load stored reports to calculate aggregated incident counts by location
-  const reports = useMemo(() => getReports(), []);
+  const [locations, setLocations] = useState(DEMO_CAMPUS_LOCATIONS);
+  const [locationStats, setLocationStats] = useState([]);
 
   const [selectedFacilityFilter, setSelectedFacilityFilter] = useState('All Facilities');
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeLocationId, setActiveLocationId] = useState('loc-library');
+  const [activeLocationId, setActiveLocationId] = useState(DEMO_CAMPUS_LOCATIONS[0].id);
 
-  // Compute aggregated report counts per location
+  // Fetch campus facilities and aggregated location counts from backend
+  useEffect(() => {
+    let active = true;
+    getCampusFacilities()
+      .then((res) => {
+        if (!active || !res?.facilities?.length) return;
+        const normalized = res.facilities.map((f) => ({
+          id: f.id,
+          name: f.name,
+          code: f.code,
+          zone: f.zone,
+          category: f.category,
+          description: f.description,
+          facilities: Array.isArray(f.facilities) ? f.facilities : [],
+          coordinates: {
+            x: Number(f.coord_x ?? 50),
+            y: Number(f.coord_y ?? 50),
+          },
+          isDemo: f.is_demo ?? true,
+        }));
+        setLocations(normalized);
+        setActiveLocationId(normalized[0].id);
+      })
+      .catch(() => {
+        // Fallback to DEMO_CAMPUS_LOCATIONS already in state
+      });
+
+    getAnalyticsSummary()
+      .then((res) => {
+        if (active && Array.isArray(res?.locationStats)) {
+          setLocationStats(res.locationStats);
+        }
+      })
+      .catch(() => {});
+
+    return () => { active = false; };
+  }, []);
+
+  // Compute aggregated report counts per location from privacy-safe analytics
   const reportCountsByLocation = useMemo(() => {
     const counts = {};
-    reports.forEach((report) => {
-      const loc = report.location?.trim() || '';
-      // Match against location names or presets
-      DEMO_CAMPUS_LOCATIONS.forEach((preset) => {
-        if (loc.toLowerCase().includes(preset.name.toLowerCase()) || loc.toLowerCase().includes(preset.code.toLowerCase())) {
-          counts[preset.id] = (counts[preset.id] || 0) + 1;
+    locationStats.forEach((stat) => {
+      const loc = stat.location?.trim() || '';
+      locations.forEach((preset) => {
+        if (
+          loc.toLowerCase().includes(preset.name.toLowerCase()) ||
+          loc.toLowerCase().includes(preset.code.toLowerCase())
+        ) {
+          counts[preset.id] = (counts[preset.id] || 0) + (stat.count || 0);
         }
       });
     });
     return counts;
-  }, [reports]);
+  }, [locationStats, locations]);
 
   // Filter locations by facility and search query
   const filteredLocations = useMemo(() => {
-    return DEMO_CAMPUS_LOCATIONS.filter((loc) => {
+    return locations.filter((loc) => {
       const matchesFacility =
         selectedFacilityFilter === 'All Facilities' ||
         loc.facilities.some((f) => f.toLowerCase().includes(selectedFacilityFilter.toLowerCase()));
@@ -70,18 +111,18 @@ function CampusAtlas() {
         loc.name.toLowerCase().includes(q) ||
         loc.code.toLowerCase().includes(q) ||
         loc.zone.toLowerCase().includes(q) ||
-        loc.description.toLowerCase().includes(q);
+        (loc.description || '').toLowerCase().includes(q);
 
       return matchesFacility && matchesSearch;
     });
-  }, [selectedFacilityFilter, searchQuery]);
+  }, [locations, selectedFacilityFilter, searchQuery]);
 
   const activeLocation = useMemo(() => {
     return (
-      DEMO_CAMPUS_LOCATIONS.find((loc) => loc.id === activeLocationId) ||
-      DEMO_CAMPUS_LOCATIONS[0]
+      locations.find((loc) => loc.id === activeLocationId) ||
+      locations[0]
     );
-  }, [activeLocationId]);
+  }, [locations, activeLocationId]);
 
   // Navigate to report page with pre-filled location
   const handleReportAtLocation = (locationName) => {

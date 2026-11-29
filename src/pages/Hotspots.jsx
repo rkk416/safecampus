@@ -1,102 +1,68 @@
-// SafeCampus - Signal Atlas & Campus Safety Insights
-// ==============================================================
-// Aggregated community intelligence derived from submitted reports.
-//
-// ETHICAL & PRIVACY PRINCIPLES:
-// - Aggregated counts only: Zero student names or incident descriptions.
-// - Explains that reporting frequency reflects community vigilance rather
-//   than intrinsic hazard level.
+// src/pages/Hotspots.jsx
+// Signal Atlas — now loads live aggregated analytics from backend.
+// Preserves all existing visual design and privacy principles.
+// Never exposes individual identities or descriptions.
 
-import { useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import {
-  MapPin,
-  ShieldAlert,
-  TrendingUp,
-  ClipboardList,
-  CheckCircle,
-  Clock,
-  Info,
-  ShieldCheck,
-  BarChart3,
+  MapPin, ShieldAlert, TrendingUp, ClipboardList,
+  CheckCircle, Clock, Info, ShieldCheck, BarChart3,
 } from 'lucide-react';
 
-import { getReports } from '../utils/Storage.js';
+import { getAnalyticsSummary } from '../api/analytics.js';
 
 function Hotspots() {
-  const reports = useMemo(() => getReports(), []);
+  const [data, setData]       = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError]     = useState('');
 
-  // 1. Group incidents by location
-  const locationStats = useMemo(() => {
-    const statsMap = reports.reduce((acc, report) => {
-      const loc = report.location?.trim() || 'Unspecified Location';
-      acc[loc] = acc[loc] || { location: loc, count: 0 };
-      acc[loc].count += 1;
-      return acc;
-    }, {});
+  useEffect(() => {
+    getAnalyticsSummary()
+      .then((result) => setData(result))
+      .catch((err) => setError(err.message || 'Could not load analytics.'))
+      .finally(() => setLoading(false));
+  }, []);
 
-    return Object.values(statsMap).sort((a, b) => b.count - a.count);
-  }, [reports]);
+  if (loading) {
+    return (
+      <div className="page-container">
+        <div className="loading-state">
+          <Clock size={28} />
+          <p>Loading Signal Atlas…</p>
+        </div>
+      </div>
+    );
+  }
 
-  // Frequently reported locations (locations with at least two reports)
-  const hotspots = useMemo(() => {
-    return locationStats.filter((item) => item.count >= 2);
-  }, [locationStats]);
+  if (error) {
+    return (
+      <div className="page-container">
+        <div className="error-state">
+          <ShieldAlert size={28} />
+          <p>{error}</p>
+        </div>
+      </div>
+    );
+  }
 
-  // 2. Group incidents by category
-  const categoryStats = useMemo(() => {
-    const catMap = reports.reduce((acc, report) => {
-      const cat = report.category || 'Other';
-      acc[cat] = (acc[cat] || 0) + 1;
-      return acc;
-    }, {});
+  const {
+    total = 0,
+    hotspotCount = 0,
+    resolutionRate = 0,
+    last7DaysCount = 0,
+    categoryStats = [],
+    locationStats = [],
+    dailyTrend = [],
+    resolved = 0,
+    locationSuppressionThreshold = 1,
+  } = data || {};
 
-    return Object.entries(catMap).sort((a, b) => b[1] - a[1]);
-  }, [reports]);
-
-  // 3. Status breakdown
-  const statusStats = useMemo(() => {
-    const resolved = reports.filter((r) => r.status === 'Resolved').length;
-    const inProgress = reports.filter((r) => ['Under Review', 'In Progress'].includes(r.status)).length;
-    const submitted = reports.filter((r) => r.status === 'Submitted').length;
-    const rate = reports.length > 0 ? Math.round((resolved / reports.length) * 100) : 0;
-
-    return { resolved, inProgress, submitted, rate };
-  }, [reports]);
-
-  // 4. Seven-day activity trend
-  const dailyReports = useMemo(() => {
-    const now = new Date();
-    const sevenDaysAgo = new Date(now);
-    sevenDaysAgo.setDate(now.getDate() - 6);
-    sevenDaysAgo.setHours(0, 0, 0, 0);
-
-    return Array.from({ length: 7 }, (_, index) => {
-      const date = new Date(sevenDaysAgo);
-      date.setDate(sevenDaysAgo.getDate() + index);
-
-      const count = reports.filter((report) => {
-        const createdAt = new Date(report.createdAt);
-        return (
-          !Number.isNaN(createdAt.getTime()) &&
-          createdAt.toDateString() === date.toDateString()
-        );
-      }).length;
-
-      return {
-        label: date.toLocaleDateString('en-US', { weekday: 'short' }),
-        fullDate: date.toLocaleDateString(),
-        count,
-      };
-    });
-  }, [reports]);
-
-  const maxLocationCount = Math.max(...locationStats.map((item) => item.count), 1);
-  const maxCategoryCount = Math.max(...categoryStats.map((item) => item[1]), 1);
-  const maxDailyCount = Math.max(...dailyReports.map((day) => day.count), 1);
+  const maxLocationCount = Math.max(...locationStats.map((i) => i.count), 1);
+  const maxCategoryCount = Math.max(...categoryStats.map((i) => i.count), 1);
+  const maxDailyCount    = Math.max(...dailyTrend.map((d) => d.count), 1);
 
   return (
     <div className="page-container">
-      {/* Header */}
       <div className="page-intro">
         <div>
           <span className="page-eyebrow">
@@ -109,18 +75,16 @@ function Hotspots() {
             and community awareness.
           </p>
         </div>
-
         <div className="atlas-stage-badge">
           <span>Data Governance</span>
           <strong>Strictly Anonymised</strong>
         </div>
       </div>
 
-      {/* Community Ethics Disclaimer Banner */}
       <div className="signal-ethics-banner" role="note">
         <Info size={18} />
         <div>
-          <strong>Interpretation & Ethics Notice:</strong>
+          <strong>Interpretation &amp; Ethics Notice:</strong>
           <p>
             These figures represent submitted community reports, not an objective index of campus
             hazard. A higher report frequency at a location frequently signifies high student
@@ -129,50 +93,25 @@ function Hotspots() {
         </div>
       </div>
 
-      {/* Intelligence Metric Counters */}
       <div className="insight-stats">
         <div className="insight-stat-card">
-          <div className="insight-icon">
-            <ClipboardList size={20} />
-          </div>
-          <div>
-            <h3>{reports.length}</h3>
-            <p>Total Logged Reports</p>
-          </div>
+          <div className="insight-icon"><ClipboardList size={20} /></div>
+          <div><h3>{total}</h3><p>Total Logged Reports</p></div>
         </div>
-
         <div className="insight-stat-card">
-          <div className="insight-icon">
-            <MapPin size={20} />
-          </div>
-          <div>
-            <h3>{hotspots.length}</h3>
-            <p>Reported Hotspots (≥2)</p>
-          </div>
+          <div className="insight-icon"><MapPin size={20} /></div>
+          <div><h3>{hotspotCount}</h3><p>Reported Hotspots (≥2)</p></div>
         </div>
-
         <div className="insight-stat-card">
-          <div className="insight-icon">
-            <CheckCircle size={20} />
-          </div>
-          <div>
-            <h3>{statusStats.rate}%</h3>
-            <p>Resolution Rate</p>
-          </div>
+          <div className="insight-icon"><CheckCircle size={20} /></div>
+          <div><h3>{resolutionRate}%</h3><p>Resolution Rate</p></div>
         </div>
-
         <div className="insight-stat-card">
-          <div className="insight-icon">
-            <TrendingUp size={20} />
-          </div>
-          <div>
-            <h3>{dailyReports.reduce((sum, d) => sum + d.count, 0)}</h3>
-            <p>Reports in Past 7 Days</p>
-          </div>
+          <div className="insight-icon"><TrendingUp size={20} /></div>
+          <div><h3>{last7DaysCount}</h3><p>Reports in Past 7 Days</p></div>
         </div>
       </div>
 
-      {/* Main Analytics Grid */}
       <div className="insights-grid">
         {/* Panel 1: Frequent Locations */}
         <section className="content-card">
@@ -183,12 +122,15 @@ function Hotspots() {
             </div>
             <MapPin size={20} />
           </div>
-
           {locationStats.length === 0 ? (
             <div className="insight-empty">
               <MapPin size={28} />
               <h3>No location data yet</h3>
-              <p>Submitted report locations will populate this chart.</p>
+              <p>
+                {locationSuppressionThreshold > 1
+                  ? `Locations appear once they reach at least ${locationSuppressionThreshold} reports to protect student privacy.`
+                  : 'Submitted report locations will populate this chart.'}
+              </p>
             </div>
           ) : (
             <div className="insight-bars">
@@ -201,9 +143,7 @@ function Hotspots() {
                   <div className="bar-track">
                     <div
                       className="bar-fill"
-                      style={{
-                        width: `${(item.count / maxLocationCount) * 100}%`,
-                      }}
+                      style={{ width: `${(item.count / maxLocationCount) * 100}%` }}
                       role="progressbar"
                       aria-valuenow={item.count}
                       aria-valuemin={0}
@@ -225,7 +165,6 @@ function Hotspots() {
             </div>
             <ShieldAlert size={20} />
           </div>
-
           {categoryStats.length === 0 ? (
             <div className="insight-empty">
               <ShieldAlert size={28} />
@@ -234,20 +173,18 @@ function Hotspots() {
             </div>
           ) : (
             <div className="insight-bars">
-              {categoryStats.map(([cat, count]) => (
-                <div className="bar-item" key={cat}>
+              {categoryStats.map((item) => (
+                <div className="bar-item" key={item.category}>
                   <div className="bar-label">
-                    <span>{cat}</span>
-                    <strong>{count} ({Math.round((count / reports.length) * 100)}%)</strong>
+                    <span>{item.category}</span>
+                    <strong>{item.count} ({total > 0 ? Math.round((item.count / total) * 100) : 0}%)</strong>
                   </div>
                   <div className="bar-track">
                     <div
                       className="bar-fill category-fill"
-                      style={{
-                        width: `${(count / maxCategoryCount) * 100}%`,
-                      }}
+                      style={{ width: `${(item.count / maxCategoryCount) * 100}%` }}
                       role="progressbar"
-                      aria-valuenow={count}
+                      aria-valuenow={item.count}
                       aria-valuemin={0}
                       aria-valuemax={maxCategoryCount}
                     />
@@ -258,7 +195,7 @@ function Hotspots() {
           )}
         </section>
 
-        {/* Panel 3: 7-Day Trend Chart */}
+        {/* Panel 3: 7-Day Trend */}
         <section className="content-card trend-card">
           <div className="section-heading">
             <div>
@@ -267,17 +204,14 @@ function Hotspots() {
             </div>
             <TrendingUp size={20} />
           </div>
-
           <div className="trend-chart" aria-label="7 day incident trend chart">
-            {dailyReports.map((day, index) => (
+            {dailyTrend.map((day, index) => (
               <div className="trend-column" key={`${day.label}-${index}`}>
                 <strong>{day.count}</strong>
                 <div className="trend-bar-area">
                   <div
                     className="trend-bar"
-                    style={{
-                      height: `${Math.max((day.count / maxDailyCount) * 100, 6)}%`,
-                    }}
+                    style={{ height: `${Math.max((day.count / maxDailyCount) * 100, 6)}%` }}
                     role="progressbar"
                     aria-valuenow={day.count}
                     aria-label={`${day.label}: ${day.count} reports`}
@@ -289,7 +223,7 @@ function Hotspots() {
           </div>
         </section>
 
-        {/* Panel 4: Resolution Progress Breakdown */}
+        {/* Panel 4: Resolution Status */}
         <section className="content-card">
           <div className="section-heading">
             <div>
@@ -298,34 +232,31 @@ function Hotspots() {
             </div>
             <Clock size={20} />
           </div>
-
           <div className="status-progress-breakdown">
             <div className="status-ratio-bar">
               <div
                 className="ratio-segment resolved-seg"
-                style={{ width: `${statusStats.rate}%` }}
-                title={`Resolved: ${statusStats.resolved}`}
+                style={{ width: `${resolutionRate}%` }}
+                title={`Resolved: ${resolved}`}
               />
               <div
                 className="ratio-segment active-seg"
-                style={{ width: `${100 - statusStats.rate}%` }}
-                title={`Active: ${reports.length - statusStats.resolved}`}
+                style={{ width: `${100 - resolutionRate}%` }}
+                title={`Active: ${total - resolved}`}
               />
             </div>
-
             <div className="status-legend-grid">
               <div className="status-legend-item">
                 <span className="dot dot-resolved" />
                 <div>
-                  <strong>{statusStats.resolved} Resolved</strong>
+                  <strong>{resolved} Resolved</strong>
                   <span>Cases completed and closed</span>
                 </div>
               </div>
-
               <div className="status-legend-item">
                 <span className="dot dot-active" />
                 <div>
-                  <strong>{reports.length - statusStats.resolved} Open / Active</strong>
+                  <strong>{total - resolved} Open / Active</strong>
                   <span>Under evaluation or active follow-up</span>
                 </div>
               </div>
@@ -334,7 +265,6 @@ function Hotspots() {
         </section>
       </div>
 
-      {/* Footer Privacy Guarantee */}
       <p className="privacy-note">
         <ShieldCheck size={16} />
         SafeCampus Privacy Guarantee: Individual reporter names, identities, and descriptive

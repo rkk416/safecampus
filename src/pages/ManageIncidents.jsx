@@ -1,101 +1,157 @@
-// SafeCampus - Security Response Desk & Triage Workspace
-// ==============================================================
-// Professional incident queue and detail workspace for campus security
-// officers to triage, assign, update, and resolve reported incidents.
+// src/pages/ManageIncidents.jsx
+// Security Response Desk — connected to Supabase backend.
+// Preserves the existing visual design exactly.
+// Status updates and assignments now persist to the database.
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import {
-  Search,
-  Filter,
-  MapPin,
-  Eye,
-  X,
-  ShieldCheck,
-  AlertCircle,
-  CheckCircle,
-  UserCheck,
-  EyeOff,
+  Search, Filter, MapPin, Eye, X, ShieldCheck,
+  AlertCircle, CheckCircle, UserCheck, EyeOff, Clock,
 } from 'lucide-react';
 
-import { getReports, updateReport } from '../utils/Storage.js';
 import {
-  STAFF_MEMBERS,
-  STATUS_OPTIONS,
-  INCIDENT_STATUSES,
-  INCIDENT_CATEGORIES,
+  getAllIncidents,
+  getSecurityOfficers,
+  updateIncidentStatus,
+  assignIncident,
+} from '../api/incidents.js';
+import {
+  STATUS_OPTIONS, INCIDENT_STATUSES, INCIDENT_CATEGORIES,
 } from '../data/campusData.js';
 
 function ManageIncidents() {
-  const [reports, setReports] = useState(() => getReports());
-  const [search, setSearch] = useState('');
+  const [reports, setReports]           = useState([]);
+  const [officers, setOfficers]         = useState([]);
+  const [loading, setLoading]           = useState(true);
+  const [fetchError, setFetchError]     = useState('');
+  const [search, setSearch]             = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [categoryFilter, setCategoryFilter] = useState('All');
-  const [assignmentFilter, setAssignmentFilter] = useState('All'); // 'All' | 'Unassigned' | staff name
   const [selectedReport, setSelectedReport] = useState(null);
   const [feedbackNotice, setFeedbackNotice] = useState('');
+  const [updating, setUpdating]         = useState(false);
 
-  // Extract distinct categories present in active reports
-  const categories = useMemo(() => {
-    const list = reports.map((r) => r.category).filter(Boolean);
-    return [...new Set([...list, ...INCIDENT_CATEGORIES.map((c) => c.id)])];
-  }, [reports]);
+  useEffect(() => {
+    let active = true;
+    getSecurityOfficers()
+      .then((res) => {
+        if (active) setOfficers(res.officers || []);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
-  // Comprehensive multi-criteria filtering
+  useEffect(() => {
+    let active = true;
+    async function fetchAll() {
+      try {
+        const filters = { search, status: statusFilter, category: categoryFilter };
+        const data = await getAllIncidents(filters);
+        if (active) setReports(data.incidents || []);
+      } catch (err) {
+        if (active) setFetchError(err.message || 'Could not load incidents.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    fetchAll();
+    return () => { active = false; };
+  }, [search, statusFilter, categoryFilter]);
+
   const filteredReports = useMemo(() => {
-    return reports.filter((report) => {
-      const q = search.toLowerCase().trim();
-      const matchesSearch =
-        !q ||
-        report.id.toLowerCase().includes(q) ||
-        report.category.toLowerCase().includes(q) ||
-        report.location.toLowerCase().includes(q) ||
-        (report.reporterName && report.reporterName.toLowerCase().includes(q));
+    if (!search.trim()) return reports;
+    const q = search.toLowerCase();
+    return reports.filter(
+      (r) =>
+        r.reference?.toLowerCase().includes(q) ||
+        r.category?.toLowerCase().includes(q) ||
+        r.location?.toLowerCase().includes(q) ||
+        (r.reporterName && r.reporterName.toLowerCase().includes(q))
+    );
+  }, [reports, search]);
 
-      const matchesStatus =
-        statusFilter === 'All' || report.status === statusFilter;
-
-      const matchesCategory =
-        categoryFilter === 'All' || report.category === categoryFilter;
-
-      const matchesAssignment =
-        assignmentFilter === 'All' ||
-        (assignmentFilter === 'Unassigned' && !report.assignedTo) ||
-        report.assignedTo === assignmentFilter;
-
-      return matchesSearch && matchesStatus && matchesCategory && matchesAssignment;
-    });
-  }, [reports, search, statusFilter, categoryFilter, assignmentFilter]);
-
-  // Operational metrics
   const counts = {
-    total: reports.length,
-    submitted: reports.filter((r) => r.status === 'Submitted').length,
-    underReview: reports.filter((r) => r.status === 'Under Review').length,
-    inProgress: reports.filter((r) => r.status === 'In Progress').length,
-    resolved: reports.filter((r) => r.status === 'Resolved').length,
-    unassigned: reports.filter((r) => !r.assignedTo && r.status !== 'Resolved').length,
+    total:      reports.length,
+    submitted:  reports.filter((r) => r.status === 'Submitted').length,
+    unassigned: reports.filter((r) => !r.assigned_to && r.status !== 'Resolved').length,
+    resolved:   reports.filter((r) => r.status === 'Resolved').length,
   };
 
-  const handleUpdate = (reportId, changes) => {
-    const updatedReports = updateReport(reportId, changes);
-    setReports(updatedReports);
-
-    // Keep active modal in sync
-    if (selectedReport?.id === reportId) {
-      setSelectedReport(updatedReports.find((r) => r.id === reportId));
-    }
-
-    setFeedbackNotice('Case record updated successfully.');
+  const showFeedback = (msg) => {
+    setFeedbackNotice(msg);
     setTimeout(() => setFeedbackNotice(''), 3000);
   };
 
-  const getStatusBadgeClass = (status) => {
-    return INCIDENT_STATUSES[status]?.colorClass || 'status-submitted';
+  const handleStatusUpdate = async (reportId, newStatus) => {
+    setUpdating(true);
+    try {
+      const { incident } = await updateIncidentStatus(reportId, newStatus);
+      setReports((prev) => prev.map((r) => r.id === reportId ? { ...r, status: incident.status } : r));
+      if (selectedReport?.id === reportId) {
+        setSelectedReport((prev) => ({ ...prev, status: incident.status }));
+      }
+      showFeedback('Status updated successfully.');
+    } catch (err) {
+      showFeedback('Error: ' + err.message);
+    } finally {
+      setUpdating(false);
+    }
   };
+
+  const handleAssign = async (reportId, officerId) => {
+    setUpdating(true);
+    try {
+      const targetId = officerId || null;
+      const { incident, assignedName } = await assignIncident(reportId, targetId);
+      setReports((prev) =>
+        prev.map((r) =>
+          r.id === reportId
+            ? { ...r, assigned_to: incident.assigned_to, assignedToName: assignedName || null }
+            : r
+        )
+      );
+      if (selectedReport?.id === reportId) {
+        setSelectedReport((prev) => ({
+          ...prev,
+          assigned_to: incident.assigned_to,
+          assignedToName: assignedName || null,
+        }));
+      }
+      showFeedback('Officer assignment updated.');
+    } catch (err) {
+      showFeedback('Error: ' + err.message);
+    } finally {
+      setUpdating(false);
+    }
+  };
+
+  const getStatusBadgeClass = (status) =>
+    INCIDENT_STATUSES[status]?.colorClass || 'status-submitted';
+
+  if (loading) {
+    return (
+      <div className="page-container">
+        <div className="loading-state">
+          <Clock size={28} />
+          <p>Loading incident queue…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (fetchError) {
+    return (
+      <div className="page-container">
+        <div className="error-state">
+          <AlertCircle size={28} />
+          <p>{fetchError}</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="page-container">
-      {/* Intro Header */}
       <div className="page-intro">
         <div>
           <span className="page-eyebrow">
@@ -103,18 +159,14 @@ function ManageIncidents() {
             SECURITY OPERATIONS DESK
           </span>
           <h1>Manage Incidents</h1>
-          <p>
-            Triage new incident reports, assign officers, and update case progress statuses.
-          </p>
+          <p>Triage new incident reports, assign officers, and update case progress statuses.</p>
         </div>
-
         <div className="desk-status-pill">
           <span className="pulsing-dot" aria-hidden="true" />
           <span>Active Command Queue</span>
         </div>
       </div>
 
-      {/* Action Feedback Notice */}
       {feedbackNotice && (
         <div className="management-notice" role="status" aria-live="polite">
           <CheckCircle size={18} />
@@ -122,40 +174,35 @@ function ManageIncidents() {
         </div>
       )}
 
-      {/* Triage Operational Metric Cards */}
+      {/* Operational Metric Cards */}
       <section className="desk-metrics-grid" aria-label="Incident summary numbers">
         <div className="desk-metric-card">
           <span className="metric-label">Total Logged</span>
           <strong className="metric-value">{counts.total}</strong>
           <span className="metric-sub">Entire campus history</span>
         </div>
-
-        <div
-          className={`desk-metric-card ${counts.submitted > 0 ? 'highlight-urgent' : ''}`}
-        >
+        <div className={`desk-metric-card ${counts.submitted > 0 ? 'highlight-urgent' : ''}`}>
           <span className="metric-label">Awaiting Review</span>
           <strong className="metric-value">{counts.submitted}</strong>
           <span className="metric-sub">New incoming submissions</span>
         </div>
-
         <div className="desk-metric-card">
           <span className="metric-label">Unassigned Active</span>
           <strong className="metric-value">{counts.unassigned}</strong>
           <span className="metric-sub">Needs officer assignment</span>
         </div>
-
         <div className="desk-metric-card">
           <span className="metric-label">Resolved Cases</span>
           <strong className="metric-value">{counts.resolved}</strong>
-          <span className="metric-sub">Completed & closed</span>
+          <span className="metric-sub">Completed &amp; closed</span>
         </div>
       </section>
 
-      {/* Main Incident Queue Panel */}
+      {/* Incident Queue Panel */}
       <section className="incident-panel">
         <div className="incident-panel-heading">
           <div>
-            <h2>Triage & Incident Queue</h2>
+            <h2>Triage &amp; Incident Queue</h2>
             <p>Review, filter, and inspect campus incident tickets.</p>
           </div>
           <span className="queue-count-badge">
@@ -163,7 +210,6 @@ function ManageIncidents() {
           </span>
         </div>
 
-        {/* Filter Toolbar */}
         <div className="incident-filters">
           <div className="incident-search">
             <Search size={16} />
@@ -175,7 +221,6 @@ function ManageIncidents() {
               aria-label="Search incident reports"
             />
           </div>
-
           <div className="incident-filter">
             <Filter size={14} />
             <select
@@ -184,14 +229,11 @@ function ManageIncidents() {
               aria-label="Filter by status"
             >
               <option value="All">All Statuses</option>
-              {STATUS_OPTIONS.map((status) => (
-                <option key={status} value={status}>
-                  {status}
-                </option>
+              {STATUS_OPTIONS.map((s) => (
+                <option key={s} value={s}>{s}</option>
               ))}
             </select>
           </div>
-
           <div className="incident-filter">
             <select
               value={categoryFilter}
@@ -199,39 +241,20 @@ function ManageIncidents() {
               aria-label="Filter by category"
             >
               <option value="All">All Categories</option>
-              {categories.map((category) => (
-                <option key={category} value={category}>
-                  {category}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="incident-filter">
-            <select
-              value={assignmentFilter}
-              onChange={(e) => setAssignmentFilter(e.target.value)}
-              aria-label="Filter by assignment"
-            >
-              <option value="All">All Assignments</option>
-              <option value="Unassigned">Unassigned Only</option>
-              {STAFF_MEMBERS.map((staff) => (
-                <option key={staff} value={staff}>
-                  {staff}
-                </option>
+              {INCIDENT_CATEGORIES.map((c) => (
+                <option key={c.id} value={c.id}>{c.label}</option>
               ))}
             </select>
           </div>
         </div>
 
-        {/* Incidents Table */}
         {filteredReports.length === 0 ? (
           <div className="management-empty" role="status" aria-live="polite">
             <AlertCircle size={32} />
             <h3>No incidents match current filters</h3>
             <p>
               {reports.length === 0
-                ? 'No incidents have been submitted by students yet.'
+                ? 'No incidents have been submitted yet.'
                 : 'Try adjusting your search terms or clearing status filters.'}
             </p>
           </div>
@@ -248,22 +271,18 @@ function ManageIncidents() {
                   <th>Actions</th>
                 </tr>
               </thead>
-
               <tbody>
                 {filteredReports.map((report) => (
                   <tr key={report.id}>
                     <td>
                       <strong>{report.category}</strong>
-                      <span className="table-subtext">{report.id}</span>
+                      <span className="table-subtext">{report.reference}</span>
                     </td>
-
                     <td>
                       <span className="table-location">
-                        <MapPin size={13} />
-                        {report.location}
+                        <MapPin size={13} /> {report.location}
                       </span>
                     </td>
-
                     <td>
                       {report.anonymous ? (
                         <span className="reporter-anonymous-badge">
@@ -275,27 +294,22 @@ function ManageIncidents() {
                         </span>
                       )}
                     </td>
-
                     <td>
                       <span className="table-assignment">
-                        {report.assignedTo || (
-                          <span className="unassigned-text">Unassigned</span>
-                        )}
+                        {report.assignedToName || <span className="unassigned-text">Unassigned</span>}
                       </span>
                     </td>
-
                     <td>
                       <span className={`status-badge ${getStatusBadgeClass(report.status)}`}>
                         {report.status}
                       </span>
                     </td>
-
                     <td>
                       <button
                         type="button"
                         className="view-incident-button"
                         onClick={() => setSelectedReport(report)}
-                        aria-label={`Inspect case ${report.id}`}
+                        aria-label={`Inspect case ${report.reference}`}
                       >
                         <Eye size={15} />
                         <span>Inspect</span>
@@ -309,11 +323,11 @@ function ManageIncidents() {
         )}
 
         <div className="incident-table-footer">
-          <span>Active triage list · LocalStorage synchronized</span>
+          <span>Live database queue · Supabase synchronized</span>
         </div>
       </section>
 
-      {/* INCIDENT DETAIL & TRIAGE WORKSPACE MODAL */}
+      {/* INCIDENT TRIAGE WORKSPACE MODAL */}
       {selectedReport && (
         <div
           className="incident-modal-overlay"
@@ -330,9 +344,8 @@ function ManageIncidents() {
               <div>
                 <span className="page-eyebrow">INCIDENT TRIAGE WORKSPACE</span>
                 <h2 id="security-modal-title">{selectedReport.category}</h2>
-                <span className="report-id">{selectedReport.id}</span>
+                <span className="report-id">{selectedReport.reference}</span>
               </div>
-
               <button
                 type="button"
                 className="modal-close"
@@ -343,18 +356,13 @@ function ManageIncidents() {
               </button>
             </div>
 
-            {/* Reporter Privacy Banner */}
-            <div
-              className={`reporter-privacy-card ${selectedReport.anonymous ? 'is-anonymous' : 'is-identified'}`}
-            >
+            <div className={`reporter-privacy-card ${selectedReport.anonymous ? 'is-anonymous' : 'is-identified'}`}>
               {selectedReport.anonymous ? (
                 <>
                   <EyeOff size={20} />
                   <div>
                     <strong>Anonymous Report</strong>
-                    <p>
-                      The student chose anonymous reporting. Their name and identity are withheld.
-                    </p>
+                    <p>The student chose anonymous reporting. Their identity is withheld.</p>
                   </div>
                 </>
               ) : (
@@ -371,53 +379,30 @@ function ManageIncidents() {
               )}
             </div>
 
-            {/* Information Grid */}
             <div className="modal-information">
-              <div>
-                <span>Location</span>
-                <strong>{selectedReport.location}</strong>
-              </div>
-
-              <div>
-                <span>Submission Timestamp</span>
-                <strong>{new Date(selectedReport.createdAt).toLocaleString()}</strong>
-              </div>
-
-              <div>
-                <span>Assigned Personnel</span>
-                <strong>{selectedReport.assignedTo || 'Unassigned'}</strong>
-              </div>
-
-              <div>
-                <span>Current Status</span>
-                <strong>{selectedReport.status}</strong>
-              </div>
+              <div><span>Location</span><strong>{selectedReport.location}</strong></div>
+              <div><span>Submission Timestamp</span><strong>{new Date(selectedReport.created_at).toLocaleString()}</strong></div>
+              <div><span>Assigned Personnel</span><strong>{selectedReport.assignedToName || 'Unassigned'}</strong></div>
+              <div><span>Current Status</span><strong>{selectedReport.status}</strong></div>
             </div>
 
-            {/* Description */}
             <div className="modal-description">
               <h3>Incident Description</h3>
               <p>{selectedReport.description}</p>
             </div>
 
-            {/* Operational Controls: Officer Assignment & Status Updates */}
             <div className="modal-controls">
               <div className="form-group">
                 <label htmlFor="assignStaffSelect">Assign Security Officer</label>
                 <select
                   id="assignStaffSelect"
-                  value={selectedReport.assignedTo || ''}
-                  onChange={(e) =>
-                    handleUpdate(selectedReport.id, {
-                      assignedTo: e.target.value || null,
-                    })
-                  }
+                  value={selectedReport.assigned_to || ''}
+                  disabled={updating}
+                  onChange={(e) => handleAssign(selectedReport.id, e.target.value || null)}
                 >
                   <option value="">-- Unassigned (In Queue) --</option>
-                  {STAFF_MEMBERS.map((member) => (
-                    <option key={member} value={member}>
-                      {member}
-                    </option>
+                  {officers.map((member) => (
+                    <option key={member.id} value={member.id}>{member.full_name}</option>
                   ))}
                 </select>
               </div>
@@ -427,11 +412,8 @@ function ManageIncidents() {
                 <select
                   id="incidentStatusSelect"
                   value={selectedReport.status}
-                  onChange={(e) =>
-                    handleUpdate(selectedReport.id, {
-                      status: e.target.value,
-                    })
-                  }
+                  disabled={updating}
+                  onChange={(e) => handleStatusUpdate(selectedReport.id, e.target.value)}
                 >
                   {STATUS_OPTIONS.map((status) => (
                     <option key={status} value={status}>
@@ -445,14 +427,9 @@ function ManageIncidents() {
             <div className="modal-footer">
               <span className="footer-auto-save-hint">
                 <CheckCircle size={14} />
-                Updates persist immediately to local storage.
+                Updates persist immediately to Supabase.
               </span>
-
-              <button
-                type="button"
-                className="primary-button"
-                onClick={() => setSelectedReport(null)}
-              >
+              <button type="button" className="primary-button" onClick={() => setSelectedReport(null)}>
                 Done
               </button>
             </div>

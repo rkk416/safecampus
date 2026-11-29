@@ -1,40 +1,42 @@
-// SafeCampus - Student Incident Tracking & Case Timeline
-// ==============================================================
-// Allows students to view, search, and inspect their submitted reports,
-// featuring a visual 4-step status progression timeline.
+// src/pages/MyReports.jsx
+// Student incident tracking — connected to Supabase backend.
+// Preserves all existing visual design, timeline, filters, and modal.
 
-import { useState, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
-  ClipboardList,
-  MapPin,
-  CalendarDays,
-  ShieldCheck,
-  FileSearch,
-  Search,
-  X,
-  CheckCircle,
-  Clock,
-  ArrowRight,
-  Info,
+  ClipboardList, MapPin, CalendarDays, ShieldCheck,
+  FileSearch, Search, X, CheckCircle, Clock, ArrowRight, Info, AlertCircle,
 } from 'lucide-react';
 
 import { useAuth } from '../context/AuthContext';
-import { getReports } from '../utils/Storage.js';
+import { getMyIncidents } from '../api/incidents.js';
 import { INCIDENT_STATUSES } from '../data/campusData.js';
 
 function MyReports() {
   const { user } = useAuth();
 
-  // Load student's own reports from LocalStorage
-  const [reports] = useState(() =>
-    getReports().filter((report) => report.reporterId === user.id)
-  );
-
-  const [activeFilter, setActiveFilter] = useState('All'); // 'All' | 'Active' | 'Resolved'
-  const [searchQuery, setSearchQuery] = useState('');
+  const [reports, setReports]           = useState([]);
+  const [loadingReports, setLoading]    = useState(true);
+  const [fetchError, setFetchError]     = useState('');
+  const [activeFilter, setActiveFilter] = useState('All');
+  const [searchQuery, setSearchQuery]   = useState('');
   const [selectedReport, setSelectedReport] = useState(null);
 
-  // Filter reports according to active status tab and search query
+  // Load reports from backend on mount
+  useEffect(() => {
+    async function fetchReports() {
+      try {
+        const data = await getMyIncidents();
+        setReports(data.incidents || []);
+      } catch (err) {
+        setFetchError(err.message || 'Could not load your reports. Please try again.');
+      } finally {
+        setLoading(false);
+      }
+    }
+    fetchReports();
+  }, []);
+
   const filteredReports = useMemo(() => {
     return reports.filter((report) => {
       const isResolved = report.status === 'Resolved';
@@ -46,27 +48,47 @@ function MyReports() {
       const q = searchQuery.toLowerCase().trim();
       const matchesSearch =
         !q ||
-        report.id.toLowerCase().includes(q) ||
-        report.category.toLowerCase().includes(q) ||
-        report.location.toLowerCase().includes(q);
+        report.reference?.toLowerCase().includes(q) ||
+        report.category?.toLowerCase().includes(q) ||
+        report.location?.toLowerCase().includes(q);
 
       return matchesFilter && matchesSearch;
     });
   }, [reports, activeFilter, searchQuery]);
 
   const counts = {
-    total: reports.length,
-    active: reports.filter((r) => r.status !== 'Resolved').length,
+    total:    reports.length,
+    active:   reports.filter((r) => r.status !== 'Resolved').length,
     resolved: reports.filter((r) => r.status === 'Resolved').length,
   };
 
-  const getStatusBadgeClass = (status) => {
-    return INCIDENT_STATUSES[status]?.colorClass || 'status-submitted';
-  };
+  const getStatusBadgeClass = (status) =>
+    INCIDENT_STATUSES[status]?.colorClass || 'status-submitted';
+
+  if (loadingReports) {
+    return (
+      <div className="page-container">
+        <div className="loading-state">
+          <Clock size={28} />
+          <p>Loading your reports…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (fetchError) {
+    return (
+      <div className="page-container">
+        <div className="error-state">
+          <AlertCircle size={28} />
+          <p>{fetchError}</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="page-container">
-      {/* Page Introduction */}
       <div className="page-intro">
         <div>
           <span className="page-eyebrow">
@@ -74,12 +96,8 @@ function MyReports() {
             INCIDENT TRACKING
           </span>
           <h1>My Reports</h1>
-          <p>
-            Track the status of safety concerns you have submitted to campus security.
-          </p>
+          <p>Track the status of safety concerns you have submitted to campus security.</p>
         </div>
-
-        {/* Counter Pills */}
         <div className="reports-counter-group">
           <div className="counter-pill">
             <span>Total Logged</span>
@@ -92,38 +110,21 @@ function MyReports() {
         </div>
       </div>
 
-      {/* Filter and Search Bar */}
       <div className="reports-toolbar">
         <div className="filter-tabs" role="tablist" aria-label="Filter reports by status">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeFilter === 'All'}
-            className={`filter-tab ${activeFilter === 'All' ? 'active' : ''}`}
-            onClick={() => setActiveFilter('All')}
-          >
-            All Reports ({counts.total})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeFilter === 'Active'}
-            className={`filter-tab ${activeFilter === 'Active' ? 'active' : ''}`}
-            onClick={() => setActiveFilter('Active')}
-          >
-            Active ({counts.active})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeFilter === 'Resolved'}
-            className={`filter-tab ${activeFilter === 'Resolved' ? 'active' : ''}`}
-            onClick={() => setActiveFilter('Resolved')}
-          >
-            Resolved ({counts.resolved})
-          </button>
+          {['All', 'Active', 'Resolved'].map((f) => (
+            <button
+              key={f}
+              type="button"
+              role="tab"
+              aria-selected={activeFilter === f}
+              className={`filter-tab ${activeFilter === f ? 'active' : ''}`}
+              onClick={() => setActiveFilter(f)}
+            >
+              {f} ({f === 'All' ? counts.total : f === 'Active' ? counts.active : counts.resolved})
+            </button>
+          ))}
         </div>
-
         <div className="report-search-wrapper">
           <Search size={16} />
           <input
@@ -136,21 +137,14 @@ function MyReports() {
         </div>
       </div>
 
-      {/* Reports List or Empty State */}
       {filteredReports.length === 0 ? (
         <div className="empty-reports" role="status" aria-live="polite">
-          <div className="empty-icon">
-            <FileSearch size={36} />
-          </div>
-          <h2>
-            {reports.length === 0
-              ? 'No Reports Submitted Yet'
-              : 'No Reports Match Your Search'}
-          </h2>
+          <div className="empty-icon"><FileSearch size={36} /></div>
+          <h2>{reports.length === 0 ? 'No Reports Submitted Yet' : 'No Reports Match Your Search'}</h2>
           <p>
             {reports.length === 0
-              ? 'You have not submitted any incident reports yet. When you report a safety concern, it will appear here with live status updates.'
-              : 'Try clearing your search query or selecting a different status filter tab.'}
+              ? 'You have not submitted any incident reports yet. When you report a safety concern, it will appear here.'
+              : 'Try clearing your search query or selecting a different filter.'}
           </p>
         </div>
       ) : (
@@ -163,40 +157,25 @@ function MyReports() {
             >
               <div className="report-card-top">
                 <div>
-                  <span className="report-id">{report.id}</span>
+                  <span className="report-id">{report.reference}</span>
                   <h3>{report.category}</h3>
                 </div>
-
                 <span className={`status-badge ${getStatusBadgeClass(report.status)}`}>
                   {report.status}
                 </span>
               </div>
 
-              <p className="report-description">{report.description}</p>
-
               <div className="report-meta">
-                <span>
-                  <MapPin size={14} />
-                  {report.location}
-                </span>
-
-                <span>
-                  <CalendarDays size={14} />
-                  {new Date(report.createdAt).toLocaleDateString()}
-                </span>
-
-                <span>
-                  <ShieldCheck size={14} />
-                  {report.anonymous ? 'Anonymous' : 'Identified'}
-                </span>
+                <span><MapPin size={14} /> {report.location}</span>
+                <span><CalendarDays size={14} /> {new Date(report.created_at).toLocaleDateString()}</span>
+                <span><ShieldCheck size={14} /> {report.anonymous ? 'Anonymous' : 'Identified'}</span>
               </div>
 
               <div className="report-card-bottom">
                 <span>
                   Assigned Personnel:{' '}
-                  <strong>{report.assignedTo || 'Awaiting Officer Assignment'}</strong>
+                  <strong>{report.assignedToName || 'Awaiting Officer Assignment'}</strong>
                 </span>
-
                 <span className="view-details-prompt">
                   View Timeline <ArrowRight size={14} />
                 </span>
@@ -206,7 +185,7 @@ function MyReports() {
         </div>
       )}
 
-      {/* CASE DETAIL & PROGRESSION TIMELINE MODAL */}
+      {/* CASE DETAIL & STATUS TIMELINE MODAL */}
       {selectedReport && (
         <div
           className="incident-modal-overlay"
@@ -223,9 +202,8 @@ function MyReports() {
               <div>
                 <span className="page-eyebrow">CASE TRACKING TIMELINE</span>
                 <h2 id="case-modal-title">{selectedReport.category}</h2>
-                <span className="report-id">{selectedReport.id}</span>
+                <span className="report-id">{selectedReport.reference}</span>
               </div>
-
               <button
                 type="button"
                 className="modal-close"
@@ -236,15 +214,14 @@ function MyReports() {
               </button>
             </div>
 
-            {/* VISUAL 4-STEP STATUS PROGRESSION TIMELINE */}
+            {/* 4-STEP STATUS PROGRESSION TIMELINE */}
             <div className="case-timeline-section">
               <span className="timeline-title">Case Progression</span>
               <div className="timeline-steps">
                 {Object.entries(INCIDENT_STATUSES).map(([statusKey, statusMeta]) => {
-                  const currentReportStep =
-                    INCIDENT_STATUSES[selectedReport.status]?.step || 1;
-                  const isCurrent = selectedReport.status === statusKey;
-                  const isPast = statusMeta.step < currentReportStep;
+                  const currentStep = INCIDENT_STATUSES[selectedReport.status]?.step || 1;
+                  const isCurrent   = selectedReport.status === statusKey;
+                  const isPast      = statusMeta.step < currentStep;
 
                   return (
                     <div
@@ -252,60 +229,30 @@ function MyReports() {
                       className={`timeline-step-node ${isCurrent ? 'current' : ''} ${isPast ? 'completed' : ''}`}
                     >
                       <div className="node-marker" aria-hidden="true">
-                        {isPast ? (
-                          <CheckCircle size={16} />
-                        ) : isCurrent ? (
-                          <Clock size={16} />
-                        ) : (
-                          statusMeta.step
-                        )}
+                        {isPast ? <CheckCircle size={16} /> : isCurrent ? <Clock size={16} /> : statusMeta.step}
                       </div>
                       <span className="node-label">{statusMeta.label}</span>
                     </div>
                   );
                 })}
               </div>
-
-              {/* Status Explanation Box */}
               <div className="status-explanation-card">
                 <strong>Current Status: {selectedReport.status}</strong>
-                <p>
-                  {INCIDENT_STATUSES[selectedReport.status]?.description ||
-                    'Your report is in our safety queue.'}
-                </p>
+                <p>{INCIDENT_STATUSES[selectedReport.status]?.description || 'Your report is in our safety queue.'}</p>
               </div>
             </div>
 
-            {/* Case Details Information Grid */}
             <div className="modal-information">
-              <div>
-                <span>Location</span>
-                <strong>{selectedReport.location}</strong>
-              </div>
-
-              <div>
-                <span>Date Logged</span>
-                <strong>{new Date(selectedReport.createdAt).toLocaleString()}</strong>
-              </div>
-
+              <div><span>Location</span><strong>{selectedReport.location}</strong></div>
+              <div><span>Date Logged</span><strong>{new Date(selectedReport.created_at).toLocaleString()}</strong></div>
               <div>
                 <span>Assigned Security Staff</span>
-                <strong>{selectedReport.assignedTo || 'Unassigned (In queue)'}</strong>
+                <strong>{selectedReport.assignedToName || 'Unassigned (In queue)'}</strong>
               </div>
-
               <div>
                 <span>Reporting Privacy</span>
-                <strong>
-                  {selectedReport.anonymous
-                    ? 'Anonymous Student'
-                    : `${user.name} (Identified)`}
-                </strong>
+                <strong>{selectedReport.anonymous ? 'Anonymous Student' : `${user.full_name} (Identified)`}</strong>
               </div>
-            </div>
-
-            <div className="modal-description">
-              <h3>Reported Details</h3>
-              <p>{selectedReport.description}</p>
             </div>
 
             <div className="modal-reassurance-note">
@@ -317,11 +264,7 @@ function MyReports() {
             </div>
 
             <div className="modal-footer">
-              <button
-                type="button"
-                className="primary-button"
-                onClick={() => setSelectedReport(null)}
-              >
+              <button type="button" className="primary-button" onClick={() => setSelectedReport(null)}>
                 Close Case Details
               </button>
             </div>

@@ -176,11 +176,11 @@ function AppLayout() {
           {/* Clean User Profile & Role Badge */}
           <div className="user-profile">
             <div className="avatar" aria-hidden="true">
-              {user.name.charAt(0).toUpperCase()}
+              {(user.full_name || user.email || 'U').charAt(0).toUpperCase()}
             </div>
             <div className="user-info">
               <div className="user-meta-row">
-                <strong className="user-name">{user.name}</strong>
+                <strong className="user-name">{user.full_name || user.email}</strong>
                 <span className={`role-pill role-pill-${user.role}`}>
                   {user.role === 'security' ? 'Security Staff' : 'Student'}
                 </span>
